@@ -1,0 +1,31 @@
+# dependencies
+node_modules/
+
+# next / opennext build output
+.next/
+.open-next/
+out/
+
+# env & secrets — NEVER commit
+.env
+.env.*
+!.env.example
+.dev.vars
+**/.dev.vars
+
+# typescript
+*.tsbuildinfo
+cloudflare-env.d.ts
+
+# agent build output
+agent-node/dist/
+shared/dist/
+hub/.next/
+hub/.open-next/
+
+# misc
+*.log
+.DS_Store
+Thumbs.db
+.vercel
+.wrangler/

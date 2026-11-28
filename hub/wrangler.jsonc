@@ -1,0 +1,40 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "site-monitor",
+  "account_id": "b799f71fecc8eb7e3106c2c4ce9524cb",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2025-11-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "nodejs_compat_populate_process_env"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "site-monitor",
+      "database_id": "69c5f4f4-288e-4f33-b69d-5483e1f394ac",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "SITE_MONITOR_USER": "admin",
+    "SITE_MONITOR_ORIGIN": "https://monitor.cyvok.com",
+    "SITE_MONITOR_RP_ID": "monitor.cyvok.com",
+    "SITE_MONITOR_ADMIN_EMAIL": "casoftsolution@gmail.com"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "routes": [
+    {
+      "pattern": "monitor.cyvok.com",
+      "custom_domain": true
+    }
+  ],
+  "workers_dev": true,
+  "preview_urls": false
+}

@@ -1,0 +1,26 @@
+{
+  "name": "site-monitor",
+  "version": "1.0.0",
+  "description": "A standalone, multi-project monitoring dashboard. Watch any website or application — uptime, error logs, API traffic, response times — from one visual dashboard, without giving the dashboard direct access to your servers.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "dev": "npm run dev -w hub"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "hub",
+    "agent-node"
+  ],
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261127.1": true
+  }
+}
