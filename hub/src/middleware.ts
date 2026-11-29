@@ -26,5 +26,5 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   // Pages only — skip API, static assets, images, files with extensions
-  matcher: ["/((?!api|apidocs|_next/static|_next/image|favicon.ico|.*\\..*).*)"],
+  matcher: ["/((?!api(?:/|$)|apidocs(?:/|$)|_next/static|_next/image|favicon.ico|.*\\..*).*)"],
 };

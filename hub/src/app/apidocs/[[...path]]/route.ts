@@ -41,12 +41,25 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ path
   const contentType = upstream.headers.get("content-type") ?? "application/octet-stream";
   let body: BodyInit = await upstream.arrayBuffer();
 
-  // Rewrite absolute /api/docs references so assets/links stay inside the proxy
-  if (contentType.includes("text/") || contentType.includes("javascript") || contentType.includes("json")) {
+  if (contentType.includes("text/html")) {
+    // Next redirects /apidocs/ -> /apidocs, so relative "./asset" URLs in the
+    // Swagger UI HTML would resolve to the site root and 404. A <base> tag
+    // pins all relative URLs inside the proxy regardless of trailing slash.
+    const html = new TextDecoder().decode(body as ArrayBuffer);
+    const withBase = /<head[^>]*>/i.test(html)
+      ? html.replace(/<head[^>]*>/i, (m) => `${m}<base href="/apidocs/">`)
+      : `<base href="/apidocs/">` + html;
+    body = withBase
+      .replaceAll("/api/docs.json", "/apidocs/docs.json")
+      .replaceAll("/api/docs", "/apidocs");
+  } else if (contentType.includes("text/") || contentType.includes("javascript") || contentType.includes("json")) {
     const text = new TextDecoder().decode(body as ArrayBuffer);
     const rewritten = text
       .replaceAll("/api/docs.json", "/apidocs/docs.json")
-      .replaceAll("/api/docs", "/apidocs");
+      .replaceAll("/api/docs", "/apidocs")
+      // Swagger "Try it out" server URL — point at the real API origin
+      .replaceAll('"url":"/api"', `"url":"${env.DOCS_UPSTREAM}/api"`)
+      .replaceAll('"url": "/api"', `"url": "${env.DOCS_UPSTREAM}/api"`);
     if (rewritten !== text) body = rewritten;
   }
 
