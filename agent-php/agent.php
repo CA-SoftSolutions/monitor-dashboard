@@ -10,7 +10,7 @@
  *   2. cp agent.php /home/<user>/site-monitor/agent.php
  *   3. Create /home/<user>/site-monitor/config.php (see config.example.php)
  *      OUTSIDE public_html. chmod 600.
- *   4. Cron:  */2 * * * * /usr/local/bin/php /home/<user>/site-monitor/agent.php >> /home/<user>/site-monitor/agent.log 2>&1
+ *   4. Cron:  *\/2 * * * * /usr/local/bin/php /home/<user>/site-monitor/agent.php >> /home/<user>/site-monitor/agent.log 2>&1
  *
  * SECURITY:
  *   - Send-only: this script never listens, never executes remote input.
@@ -207,8 +207,9 @@ function sm_tail(string $path, string $source, string $stateDir, int $maxEvents 
     // keep partial last line for next run
     $hasPartial = substr($chunk, -1) !== "\n";
     $lines = explode("\n", rtrim($chunk, "\r\n"));
+    $complete = $hasPartial ? array_slice($lines, 0, -1) : $lines;
     $events = [];
-    foreach (array_slice($lines, 0, -($hasPartial ? 1 : 0)) as $line) {
+    foreach ($complete as $line) {
         $line = rtrim($line, "\r");
         if ($line === '') continue;
         $events[] = [
@@ -352,9 +353,22 @@ function main(): int {
             foreach ($evs as $e) $events[] = $e;
             if (count($events) >= SM_MAX_EVENTS) break;
         }
-        if ($events) {
-            $send('/api/ingest/logs', ['events' => array_slice($events, 0, SM_MAX_EVENTS)]);
+        // chunk into byte-bounded batches — hub caps body at 1MB, protocol says ~200KB/request
+        $batch = [];
+        $batchBytes = 0;
+        $flush = function () use (&$batch, &$batchBytes, $send) {
+            if (!$batch) return;
+            $send('/api/ingest/logs', ['events' => $batch]);
+            $batch = [];
+            $batchBytes = 0;
+        };
+        foreach (array_slice($events, 0, SM_MAX_EVENTS) as $e) {
+            $sz = strlen((string) ($e['line'] ?? '')) + 120;
+            if ($batch && $batchBytes + $sz > 190 * 1024) $flush();
+            $batch[] = $e;
+            $batchBytes += $sz;
         }
+        $flush();
     }
 
     return 0;
