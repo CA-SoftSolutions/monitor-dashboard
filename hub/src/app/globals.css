@@ -54,6 +54,13 @@ input:focus, select:focus { outline: 1px solid var(--blue); }
 .table tr:hover td { background: var(--panel2); }
 
 .logbox { background: #0a0e13; border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12px; max-height: 420px; overflow-y: auto; }
+.log-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.range-pills { display: flex; gap: 4px; flex-wrap: wrap; }
+.pill { background: var(--panel2); border: 1px solid var(--border); color: var(--dim); border-radius: 14px; padding: 4px 12px; font-size: 12px; font-weight: 600; }
+.pill:hover { color: var(--text); border-color: var(--blue); }
+.pill.active { background: rgba(88,166,255,.15); border-color: var(--blue); color: var(--blue); }
+.log-search { flex: 1; min-width: 160px; }
+.log-filters select { font-size: 12px; padding: 5px 8px; }
 .logline { padding: 2px 0; border-bottom: 1px solid rgba(42,53,66,.4); white-space: pre-wrap; word-break: break-all; }
 .logline.error, .logline.fatal { color: var(--red); }
 .logline.warn { color: var(--amber); }
@@ -106,6 +113,7 @@ h2.page-title { font-size: 22px; margin-bottom: 4px; }
   .btn { min-height: 40px; }
   .btn.small { min-height: 34px; padding: 6px 12px; }
   .logbox { font-size: 11px; max-height: 55dvh; }
+  .log-search { min-width: 0; flex-basis: 100%; order: -1; }
   .timeline { height: 22px; }
   .form-row input, .form-row select { min-width: 0; }
 }

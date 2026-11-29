@@ -14,6 +14,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const what = url.searchParams.get("what") ?? "all";
   const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "500", 10) || 500, 5000);
 
+  // Log filters — shared by what=logs and the default "all" response
+  const sinceParam = url.searchParams.get("since");
+  const since = sinceParam && !Number.isNaN(Date.parse(sinceParam)) ? new Date(sinceParam).toISOString() : undefined;
+  const levelParam = url.searchParams.get("level") ?? undefined;
+  const sourceParam = url.searchParams.get("source") ?? undefined;
+  const queryParam = url.searchParams.get("q")?.slice(0, 200) || undefined;
+  const logFilter = { since, query: queryParam, source: sourceParam };
+
   const pub = toPublic(p);
   const base = {
     ok: true,
@@ -27,8 +35,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     case "metrics":
       return NextResponse.json({ ...base, metrics: await store.getMetrics(id, limit) });
     case "logs": {
-      const level = url.searchParams.get("level") ?? undefined;
-      return NextResponse.json({ ...base, logs: await store.getLogs(id, limit, level) });
+      return NextResponse.json({ ...base, logs: await store.getLogs(id, limit, levelParam, logFilter) });
     }
     case "status":
       return NextResponse.json({ ok: true, status: await store.statusOf(pub), heartbeat: await store.getHeartbeat(id) });
@@ -37,7 +44,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         ...base,
         uptime: await store.getUptime(id, undefined, 1000),
         metrics: await store.getMetrics(id, 1000),
-        logs: await store.getLogs(id, 300),
+        logs: await store.getLogs(id, 3000, levelParam, logFilter),
         heartbeat: await store.getHeartbeat(id),
       });
   }

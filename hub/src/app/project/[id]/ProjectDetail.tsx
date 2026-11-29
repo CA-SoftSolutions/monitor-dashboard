@@ -24,9 +24,26 @@ export default function ProjectDetail({ project }: { project: Project }) {
   const [msg, setMsg] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
 
+  // Log filters — default window is last 6 hours
+  const [rangeH, setRangeH] = useState<number | "all">(6);
+  const [q, setQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [level, setLevel] = useState("");
+  const [source, setSource] = useState("");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(q.trim()), 350);
+    return () => clearTimeout(t);
+  }, [q]);
+
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`/api/projects/${project.id}/data?limit=1000`, { cache: "no-store" });
+      const params = new URLSearchParams({ limit: "3000" });
+      if (rangeH !== "all") params.set("since", new Date(Date.now() - rangeH * 3600_000).toISOString());
+      if (debouncedQ) params.set("q", debouncedQ);
+      if (level) params.set("level", level);
+      if (source) params.set("source", source);
+      const res = await fetch(`/api/projects/${project.id}/data?${params}`, { cache: "no-store" });
       if (!res.ok) return;
       const d = await res.json();
       setUptime(d.uptime ?? []);
@@ -34,7 +51,7 @@ export default function ProjectDetail({ project }: { project: Project }) {
       setLogs(d.logs ?? []);
       setAudit(d.audit ?? []);
     } catch { /* retry next tick */ }
-  }, [project.id]);
+  }, [project.id, rangeH, debouncedQ, level, source]);
 
   useEffect(() => {
     load();
@@ -177,6 +194,51 @@ export default function ProjectDetail({ project }: { project: Project }) {
 
         <div className="section">
           <h3>Live logs</h3>
+          <div className="card">
+            <div className="log-filters">
+              <div className="range-pills">
+                {([[1, "1h"], [6, "6h"], [24, "24h"], [168, "7d"], ["all", "All"]] as const).map(([v, label]) => (
+                  <button
+                    key={label}
+                    className={`pill ${rangeH === v ? "active" : ""}`}
+                    onClick={() => setRangeH(v)}
+                  >{label}</button>
+                ))}
+              </div>
+              <input
+                className="log-search"
+                type="search"
+                placeholder="Search log lines…"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+              <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level filter">
+                <option value="">All levels</option>
+                <option value="error">error</option>
+                <option value="fatal">fatal</option>
+                <option value="warn">warn</option>
+                <option value="info">info</option>
+                <option value="unknown">unknown</option>
+              </select>
+              <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source filter">
+                <option value="">All sources</option>
+                {[...new Set(logs.map((l) => l.source))].sort().map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+              {(q || level || source || rangeH !== 6) && (
+                <button
+                  className="btn ghost small"
+                  onClick={() => { setQ(""); setLevel(""); setSource(""); setRangeH(6); }}
+                >Reset</button>
+              )}
+            </div>
+            <div className="meta" style={{ marginBottom: 8 }}>
+              {logs.length} event{logs.length === 1 ? "" : "s"}
+              {rangeH !== "all" ? ` · last ${rangeH}h` : " · all stored"}
+              {debouncedQ ? ` · matching “${debouncedQ}”` : ""}
+            </div>
+          </div>
           <div className="logbox" ref={logRef}>
             {logs.length === 0 && <div className="muted">No log lines received.</div>}
             {logs.map((l, i) => (

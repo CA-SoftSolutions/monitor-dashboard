@@ -58,6 +58,12 @@ export interface Project {
 
 export type ProjectPublic = Omit<Project, "apiKeyHash" | "signingSecretEnc">;
 
+export interface LogFilter {
+  since?: string;   // ISO timestamp — only events at/after this time
+  query?: string;   // substring match on line content
+  source?: string;  // exact source match
+}
+
 export function toPublic(p: Project): ProjectPublic {
   const { apiKeyHash, signingSecretEnc, ...rest } = p;
   void apiKeyHash; void signingSecretEnc;
@@ -131,7 +137,7 @@ export interface StoreIface {
   getHeartbeat(projectId: string): Promise<(HeartbeatPayload & { receivedAt: number }) | undefined>;
   getUptime(projectId: string, url?: string, limit?: number): Promise<UptimeSample[]>;
   getMetrics(projectId: string, limit?: number): Promise<(MetricPoint & { ts: string })[]>;
-  getLogs(projectId: string, limit?: number, level?: string): Promise<LogEvent[]>;
+  getLogs(projectId: string, limit?: number, level?: string, opts?: LogFilter): Promise<LogEvent[]>;
   getAudit(limit?: number): Promise<AuditEvent[]>;
   statusOf(p: ProjectPublic): Promise<{
     agent: "online" | "offline" | "never";
@@ -337,10 +343,16 @@ class MemoryStore implements StoreIface {
     return all.slice(-(limit ?? 2000));
   }
 
-  async getLogs(projectId: string, limit?: number, level?: string): Promise<LogEvent[]> {
+  async getLogs(projectId: string, limit?: number, level?: string, opts?: LogFilter): Promise<LogEvent[]> {
     const s = this.state(projectId);
     let arr = s.logs.lines.toArray();
     if (level) arr = arr.filter((l) => l.level === level);
+    if (opts?.since) arr = arr.filter((l) => (l.ts ?? "") >= opts.since!);
+    if (opts?.source) arr = arr.filter((l) => l.source === opts.source);
+    if (opts?.query) {
+      const q = opts.query.toLowerCase();
+      arr = arr.filter((l) => l.line.toLowerCase().includes(q));
+    }
     return arr.slice(-(limit ?? 200));
   }
 
@@ -677,17 +689,19 @@ class D1Store implements StoreIface {
     }));
   }
 
-  async getLogs(projectId: string, limit?: number, level?: string): Promise<LogEvent[]> {
+  async getLogs(projectId: string, limit?: number, level?: string, opts?: LogFilter): Promise<LogEvent[]> {
     const lim = limit ?? 200;
-    const stmt = level
-      ? this.db.prepare(
-          `SELECT source,level,line,ts FROM log_events
-           WHERE project_id=? AND level=? ORDER BY seq DESC LIMIT ?`
-        ).bind(projectId, level, lim)
-      : this.db.prepare(
-          `SELECT source,level,line,ts FROM log_events
-           WHERE project_id=? ORDER BY seq DESC LIMIT ?`
-        ).bind(projectId, lim);
+    const conds = ["project_id=?"];
+    const binds: (string | number)[] = [projectId];
+    if (level) { conds.push("level=?"); binds.push(level); }
+    if (opts?.since) { conds.push("ts>=?"); binds.push(opts.since); }
+    if (opts?.source) { conds.push("source=?"); binds.push(opts.source); }
+    if (opts?.query) { conds.push("instr(lower(line), lower(?))>0"); binds.push(opts.query.slice(0, 200)); }
+    binds.push(lim);
+    const stmt = this.db.prepare(
+      `SELECT source,level,line,ts FROM log_events
+       WHERE ${conds.join(" AND ")} ORDER BY seq DESC LIMIT ?`
+    ).bind(...binds);
     const { results } = await stmt.all<{ source: string; level: string; line: string; ts: string }>();
     return (results ?? []).reverse().map((r) => ({
       source: r.source, level: r.level as LogEvent["level"], line: r.line, ts: r.ts,
