@@ -94,7 +94,7 @@ export default function ProjectDetail({ project }: { project: Project }) {
           <span className={`badge ${project.status.agent === "online" ? "up" : project.status.agent === "offline" ? "down" : "muted"}`}>{project.status.agent}</span>
           {project.revoked && <span className="badge warn">REVOKED</span>}
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="actions">
           <button className="btn ghost small" onClick={() => action("rotate")}>Rotate keys</button>
           <button className={`btn small ${project.revoked ? "" : "danger"}`} onClick={() => action(project.revoked ? "unrevoke" : "revoke")}>
             {project.revoked ? "Unrevoke" : "Revoke"}
@@ -137,9 +137,9 @@ export default function ProjectDetail({ project }: { project: Project }) {
               const pct = recent.length ? Math.round((okCount / recent.length) * 100) : 0;
               return (
                 <div key={url} style={{ marginBottom: 14 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                    <span className="mono" style={{ fontSize: 12 }}>{url}</span>
-                    <span className="mono muted">{pct}% ({recent.length} checks)</span>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginBottom: 4 }}>
+                    <span className="mono" style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{url}</span>
+                    <span className="mono muted" style={{ flexShrink: 0 }}>{pct}% ({recent.length})</span>
                   </div>
                   <div className="timeline">
                     {recent.map((s, i) => (
@@ -156,6 +156,7 @@ export default function ProjectDetail({ project }: { project: Project }) {
           <h3>Endpoints (from agent metrics)</h3>
           <div className="card">
             {endpointRows.length === 0 ? <div className="empty">No metrics yet.</div> : (
+              <div className="table-wrap">
               <table className="table">
                 <thead><tr><th>Endpoint</th><th>Hits</th><th>5xx</th><th>Last p50/p95 ms</th></tr></thead>
                 <tbody>
@@ -169,6 +170,7 @@ export default function ProjectDetail({ project }: { project: Project }) {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </div>
         </div>
@@ -191,6 +193,7 @@ export default function ProjectDetail({ project }: { project: Project }) {
         <div className="section">
           <h3>Security events</h3>
           <div className="card">
+            <div className="table-wrap">
             <table className="table">
               <thead><tr><th>Time</th><th>Event</th><th>IP</th><th>Detail</th></tr></thead>
               <tbody>
@@ -205,6 +208,7 @@ export default function ProjectDetail({ project }: { project: Project }) {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
       </main>

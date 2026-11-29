@@ -93,7 +93,7 @@ export default function TotpSection() {
             </div>
             <p className="mono" style={{ wordBreak: "break-all", fontSize: 12, textAlign: "center" }}>{enroll.secret}</p>
             <p style={{ fontSize: 14 }}>2. Enter the 6-digit code it shows to finish enrollment:</p>
-            <form onSubmit={confirmEnroll} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <form onSubmit={confirmEnroll} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <input
                 type="text"
                 inputMode="numeric"

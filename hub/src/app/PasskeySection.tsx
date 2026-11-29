@@ -61,6 +61,7 @@ export default function PasskeySection() {
           {rpID && <> Bound to domain: <code>{rpID}</code></>} OTP email login remains available as fallback.
         </p>
         {passkeys.length > 0 && (
+          <div className="table-wrap">
           <table className="table" style={{ marginBottom: 12 }}>
             <tbody>
               {passkeys.map((p) => (
@@ -73,6 +74,7 @@ export default function PasskeySection() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
         {err && <div style={{ color: "var(--red)", fontSize: 13, marginBottom: 8 }}>{err}</div>}
         {ok && <div style={{ color: "var(--green)", fontSize: 13, marginBottom: 8 }}>{ok}</div>}

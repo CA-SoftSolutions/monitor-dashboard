@@ -65,7 +65,7 @@ export default function Dashboard({
           <span className="dot green" />
           <h1>SiteMonitor</h1>
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div className="actions">
           <button className="btn" onClick={() => setShowNew(true)}>+ Add Project</button>
           <button className="btn ghost" onClick={logout}>Log out</button>
         </div>
@@ -86,6 +86,7 @@ export default function Dashboard({
         <div className="section">
           <h3>Security audit</h3>
           <div className="card">
+            <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr><th>Time</th><th>Event</th><th>Project</th><th>IP</th><th>Detail</th></tr>
@@ -103,6 +104,7 @@ export default function Dashboard({
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
 
@@ -186,7 +188,7 @@ function NewProjectModal({ onClose, onCreated }: { onClose: () => void; onCreate
 
   return (
     <div style={overlayStyle} onClick={onClose}>
-      <div className="card" style={{ width: 460 }} onClick={(e) => e.stopPropagation()}>
+      <div className="card modal-card" onClick={(e) => e.stopPropagation()}>
         <h2>Add project</h2>
         <form onSubmit={submit} className="mt">
           <div className="form-row">
@@ -219,7 +221,7 @@ function NewProjectModal({ onClose, onCreated }: { onClose: () => void; onCreate
 function SecretsModal({ s, onClose }: { s: { apiKey: string; signingSecret: string; name: string }; onClose: () => void }) {
   return (
     <div style={overlayStyle} onClick={onClose}>
-      <div className="card" style={{ width: 560 }} onClick={(e) => e.stopPropagation()}>
+      <div className="card modal-card" onClick={(e) => e.stopPropagation()}>
         <h2>Credentials for {s.name}</h2>
         <p className="muted" style={{ margin: "8px 0" }}>
           <b>Shown once.</b> Copy these now — they cannot be retrieved again. Store the agent config outside the web root.
