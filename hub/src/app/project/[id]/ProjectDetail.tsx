@@ -6,7 +6,7 @@ import Link from "next/link";
 type Project = {
   id: string; name: string; type: string; revoked: boolean; agentVersion?: string;
   lastSeenIp?: string; createdAt: string; authFailures: number;
-  config: { checkUrls?: string[]; intervalSec?: number; logPaths?: string[] };
+  config: { checkUrls?: string[]; intervalSec?: number; logPaths?: string[]; docsUrl?: string };
   status: { agent: string; uptime?: { ok: boolean; statusCode?: number; latencyMs?: number; ts?: string; url?: string }; lastHeartbeat?: string };
 };
 
@@ -22,6 +22,7 @@ export default function ProjectDetail({ project }: { project: Project }) {
   const [audit, setAudit] = useState<AuditEvent[]>([]);
   const [secrets, setSecrets] = useState<{ apiKey: string; signingSecret: string } | null>(null);
   const [msg, setMsg] = useState("");
+  const [showDocs, setShowDocs] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
 
   // Log filters — default window is last 6 hours
@@ -112,6 +113,9 @@ export default function ProjectDetail({ project }: { project: Project }) {
           {project.revoked && <span className="badge warn">REVOKED</span>}
         </div>
         <div className="actions">
+          {project.config?.docsUrl && (
+            <button className="btn ghost small" onClick={() => setShowDocs(true)}>API Docs</button>
+          )}
           <button className="btn ghost small" onClick={() => action("rotate")}>Rotate keys</button>
           <button className={`btn small ${project.revoked ? "" : "danger"}`} onClick={() => action(project.revoked ? "unrevoke" : "revoke")}>
             {project.revoked ? "Unrevoke" : "Revoke"}
@@ -274,6 +278,21 @@ export default function ProjectDetail({ project }: { project: Project }) {
           </div>
         </div>
       </main>
+
+      {showDocs && project.config?.docsUrl && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50 }} onClick={() => setShowDocs(false)}>
+          <div className="card" style={{ width: "min(1100px, calc(100vw - 24px))", height: "min(720px, calc(100dvh - 48px))", display: "flex", flexDirection: "column", padding: 0, overflow: "hidden" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 16px", borderBottom: "1px solid var(--border)" }}>
+              <b>API Docs — {project.name}</b>
+              <div style={{ display: "flex", gap: 8 }}>
+                <a className="btn ghost small" href={project.config.docsUrl} target="_blank" rel="noreferrer">Open full page ↗</a>
+                <button className="btn ghost small" onClick={() => setShowDocs(false)}>Close</button>
+              </div>
+            </div>
+            <iframe src={project.config.docsUrl} title="API documentation" style={{ flex: 1, border: 0, background: "#fff" }} />
+          </div>
+        </div>
+      )}
     </>
   );
 }

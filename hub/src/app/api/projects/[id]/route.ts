@@ -83,5 +83,6 @@ function sanitizeConfig(c: ProjectConfig): ProjectConfig {
   if (typeof c?.intervalSec === "number" && c.intervalSec >= 15 && c.intervalSec <= 3600) out.intervalSec = Math.floor(c.intervalSec);
   if (Array.isArray(c?.logPaths)) out.logPaths = c.logPaths.map((x) => String(x).slice(0, 300)).slice(0, 10);
   if (typeof c?.accessLogPath === "string") out.accessLogPath = c.accessLogPath.slice(0, 300);
+  if (typeof c?.docsUrl === "string" && /^\/(?!\/)[^\s]*$/.test(c.docsUrl)) out.docsUrl = c.docsUrl.slice(0, 200);
   return out;
 }

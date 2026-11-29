@@ -66,6 +66,7 @@ export default function Dashboard({
           <h1>SiteMonitor</h1>
         </div>
         <div className="actions">
+          <Link href="/security" className="btn ghost">Security</Link>
           <button className="btn" onClick={() => setShowNew(true)}>+ Add Project</button>
           <button className="btn ghost" onClick={logout}>Log out</button>
         </div>

@@ -71,6 +71,14 @@ export const env = {
   get ALLOW_INSECURE(): boolean {
     return process.env.SITE_MONITOR_ALLOW_INSECURE === "1";
   },
+  // Swagger docs proxy — upstream API docs + HTTP Basic credentials (base64 user:pass).
+  // Both optional: when unset the /apidocs proxy returns 404.
+  get DOCS_UPSTREAM(): string {
+    return (process.env.SM_DOCS_UPSTREAM ?? "https://api.oorumuravum.com").replace(/\/+$/, "");
+  },
+  get DOCS_AUTH(): string {
+    return process.env.SM_DOCS_AUTH ?? "";
+  },
   get RP_ID(): string {
     return process.env.SITE_MONITOR_RP_ID ?? "localhost";
   },

@@ -40,6 +40,7 @@ export interface ProjectConfig {
   logPaths?: string[];
   accessLogPath?: string;
   intervalSec?: number;
+  docsUrl?: string; // same-origin path (e.g. "/apidocs/") rendered as an "API Docs" button
 }
 
 export interface Project {
@@ -68,6 +69,12 @@ export function toPublic(p: Project): ProjectPublic {
   const { apiKeyHash, signingSecretEnc, ...rest } = p;
   void apiKeyHash; void signingSecretEnc;
   return rest;
+}
+
+// ---------- Retention: nothing older than 15 days is kept or shown ----------
+export const RETENTION_MS = 15 * 24 * 3600 * 1000;
+export function retentionCutoffIso(): string {
+  return new Date(Date.now() - RETENTION_MS).toISOString();
 }
 
 // ---------- Per-project runtime state ----------
@@ -100,6 +107,14 @@ export interface AuditEvent {
   projectId?: string;
   ip?: string;
   detail?: string;
+}
+
+export interface AuditFilter {
+  projectId?: string;  // exact project match (no global events)
+  kind?: string;       // exact kind match
+  kindPrefix?: string; // e.g. "auth" matches "auth.*"
+  since?: string;      // ISO — events at/after this time
+  query?: string;      // substring match on kind/ip/detail
 }
 
 interface ProjectState {
@@ -138,7 +153,7 @@ export interface StoreIface {
   getUptime(projectId: string, url?: string, limit?: number): Promise<UptimeSample[]>;
   getMetrics(projectId: string, limit?: number): Promise<(MetricPoint & { ts: string })[]>;
   getLogs(projectId: string, limit?: number, level?: string, opts?: LogFilter): Promise<LogEvent[]>;
-  getAudit(limit?: number): Promise<AuditEvent[]>;
+  getAudit(limit?: number, opts?: AuditFilter): Promise<AuditEvent[]>;
   statusOf(p: ProjectPublic): Promise<{
     agent: "online" | "offline" | "never";
     uptime?: { ok: boolean; statusCode?: number; latencyMs?: number; ts?: string; url?: string };
@@ -326,26 +341,30 @@ class MemoryStore implements StoreIface {
 
   async getUptime(projectId: string, url?: string, limit?: number): Promise<UptimeSample[]> {
     const s = this.state(projectId);
+    const cutoff = retentionCutoffIso();
     if (url && s.uptime.byUrl.has(url)) {
-      return s.uptime.byUrl.get(url)!.toArray().slice(-(limit ?? 500));
+      return s.uptime.byUrl.get(url)!.toArray().filter((x) => (x.ts ?? "") >= cutoff).slice(-(limit ?? 500));
     }
     const all: UptimeSample[] = [];
     for (const buf of s.uptime.byUrl.values()) all.push(...buf.toArray());
     all.sort((a, b) => (a.ts ?? "").localeCompare(b.ts ?? ""));
-    return all.slice(-(limit ?? 1000));
+    return all.filter((x) => (x.ts ?? "") >= cutoff).slice(-(limit ?? 1000));
   }
 
   async getMetrics(projectId: string, limit?: number): Promise<(MetricPoint & { ts: string })[]> {
     const s = this.state(projectId);
+    const cutoff = retentionCutoffIso();
     const all = [];
     for (const buf of s.metrics.byEndpoint.values()) all.push(...buf.toArray());
     all.sort((a, b) => a.ts.localeCompare(b.ts));
-    return all.slice(-(limit ?? 2000));
+    return all.filter((x) => x.ts >= cutoff).slice(-(limit ?? 2000));
   }
 
   async getLogs(projectId: string, limit?: number, level?: string, opts?: LogFilter): Promise<LogEvent[]> {
     const s = this.state(projectId);
     let arr = s.logs.lines.toArray();
+    const cutoff = retentionCutoffIso();
+    arr = arr.filter((l) => (l.ts ?? "") >= cutoff);
     if (level) arr = arr.filter((l) => l.level === level);
     if (opts?.since) arr = arr.filter((l) => (l.ts ?? "") >= opts.since!);
     if (opts?.source) arr = arr.filter((l) => l.source === opts.source);
@@ -356,8 +375,22 @@ class MemoryStore implements StoreIface {
     return arr.slice(-(limit ?? 200));
   }
 
-  async getAudit(limit = 200): Promise<AuditEvent[]> {
-    return this.audit.toArray().slice(-limit).reverse();
+  async getAudit(limit = 200, opts?: AuditFilter): Promise<AuditEvent[]> {
+    let arr = this.audit.toArray().reverse();
+    const cutoff = retentionCutoffIso();
+    arr = arr.filter((a) => a.ts >= cutoff);
+    if (opts?.projectId) arr = arr.filter((a) => a.projectId === opts.projectId);
+    if (opts?.kind) arr = arr.filter((a) => a.kind === opts.kind);
+    if (opts?.kindPrefix) arr = arr.filter((a) => a.kind.startsWith(opts.kindPrefix! + "."));
+    if (opts?.since) arr = arr.filter((a) => a.ts >= opts.since!);
+    if (opts?.query) {
+      const q = opts.query.toLowerCase();
+      arr = arr.filter((a) =>
+        a.kind.toLowerCase().includes(q) ||
+        (a.ip ?? "").toLowerCase().includes(q) ||
+        (a.detail ?? "").toLowerCase().includes(q));
+    }
+    return arr.slice(0, limit);
   }
 
   async statusOf(p: ProjectPublic): Promise<{
@@ -428,6 +461,13 @@ class D1Store implements StoreIface {
          SELECT seq FROM ${table} WHERE ${projectCol}=? ORDER BY seq DESC LIMIT ?
        )`
     ).bind(projectId, projectId, keep).run();
+  }
+
+  // 15-day retention — delete rows older than the cutoff for one project
+  private async pruneOlder(table: string, projectCol: string, tsCol: string, projectId: string) {
+    await this.db.prepare(
+      `DELETE FROM ${table} WHERE ${projectCol}=? AND ${tsCol} < ?`
+    ).bind(projectId, retentionCutoffIso()).run();
   }
 
   async addProject(p: Project): Promise<void> {
@@ -521,6 +561,7 @@ class D1Store implements StoreIface {
     if (stmts.length) {
       await this.db.batch(stmts);
       await this.prune("uptime_samples", "project_id", projectId, LIMITS.MAX_UPTIME_SAMPLES_BUF);
+      await this.pruneOlder("uptime_samples", "project_id", "ts", projectId);
     }
   }
 
@@ -551,6 +592,7 @@ class D1Store implements StoreIface {
     if (stmts.length) {
       await this.db.batch(stmts);
       await this.prune("metric_points", "project_id", projectId, LIMITS.MAX_METRIC_BUCKETS);
+      await this.pruneOlder("metric_points", "project_id", "bucket_ts", projectId);
     }
   }
 
@@ -572,6 +614,7 @@ class D1Store implements StoreIface {
     if (stmts.length) {
       await this.db.batch(stmts);
       await this.prune("log_events", "project_id", projectId, LIMITS.MAX_EVENTS_LOG);
+      await this.pruneOlder("log_events", "project_id", "ts", projectId);
     }
   }
 
@@ -628,9 +671,12 @@ class D1Store implements StoreIface {
     ).run();
     // prune occasionally — audit writes are infrequent relative to ingest
     if (Math.random() < 0.05) {
-      await this.db.prepare(
-        `DELETE FROM audit_events WHERE seq NOT IN (SELECT seq FROM audit_events ORDER BY seq DESC LIMIT ?)`
-      ).bind(AUDIT_KEEP).run();
+      await this.db.batch([
+        this.db.prepare(
+          `DELETE FROM audit_events WHERE seq NOT IN (SELECT seq FROM audit_events ORDER BY seq DESC LIMIT ?)`
+        ).bind(AUDIT_KEEP),
+        this.db.prepare("DELETE FROM audit_events WHERE ts < ?").bind(retentionCutoffIso()),
+      ]);
     }
   }
 
@@ -647,15 +693,16 @@ class D1Store implements StoreIface {
 
   async getUptime(projectId: string, url?: string, limit?: number): Promise<UptimeSample[]> {
     const lim = limit ?? (url ? 500 : 1000);
+    const cutoff = retentionCutoffIso();
     const stmt = url
       ? this.db.prepare(
           `SELECT url,ok,status_code,latency_ms,error,ts FROM uptime_samples
-           WHERE project_id=? AND url=? ORDER BY seq DESC LIMIT ?`
-        ).bind(projectId, url, lim)
+           WHERE project_id=? AND url=? AND ts>=? ORDER BY seq DESC LIMIT ?`
+        ).bind(projectId, url, cutoff, lim)
       : this.db.prepare(
           `SELECT url,ok,status_code,latency_ms,error,ts FROM uptime_samples
-           WHERE project_id=? ORDER BY seq DESC LIMIT ?`
-        ).bind(projectId, lim);
+           WHERE project_id=? AND ts>=? ORDER BY seq DESC LIMIT ?`
+        ).bind(projectId, cutoff, lim);
     const { results } = await stmt.all<{
       url: string; ok: number; status_code: number | null;
       latency_ms: number | null; error: string | null; ts: string;
@@ -673,8 +720,8 @@ class D1Store implements StoreIface {
     const lim = limit ?? 2000;
     const { results } = await this.db.prepare(
       `SELECT endpoint,method,bucket_ts,count,errors4xx,errors5xx,latency FROM metric_points
-       WHERE project_id=? ORDER BY seq DESC LIMIT ?`
-    ).bind(projectId, lim).all<{
+       WHERE project_id=? AND bucket_ts>=? ORDER BY seq DESC LIMIT ?`
+    ).bind(projectId, retentionCutoffIso(), lim).all<{
       endpoint: string; method: string | null; bucket_ts: string;
       count: number; errors4xx: number; errors5xx: number; latency: string | null;
     }>();
@@ -691,8 +738,8 @@ class D1Store implements StoreIface {
 
   async getLogs(projectId: string, limit?: number, level?: string, opts?: LogFilter): Promise<LogEvent[]> {
     const lim = limit ?? 200;
-    const conds = ["project_id=?"];
-    const binds: (string | number)[] = [projectId];
+    const conds = ["project_id=?", "ts>=?"];
+    const binds: (string | number)[] = [projectId, retentionCutoffIso()];
     if (level) { conds.push("level=?"); binds.push(level); }
     if (opts?.since) { conds.push("ts>=?"); binds.push(opts.since); }
     if (opts?.source) { conds.push("source=?"); binds.push(opts.source); }
@@ -708,10 +755,23 @@ class D1Store implements StoreIface {
     }));
   }
 
-  async getAudit(limit = 200): Promise<AuditEvent[]> {
+  async getAudit(limit = 200, opts?: AuditFilter): Promise<AuditEvent[]> {
+    const conds = ["ts >= ?"];
+    const binds: (string | number)[] = [retentionCutoffIso()];
+    if (opts?.projectId) { conds.push("project_id=?"); binds.push(opts.projectId); }
+    if (opts?.kind) { conds.push("kind=?"); binds.push(opts.kind); }
+    if (opts?.kindPrefix) { conds.push("kind LIKE ?"); binds.push(opts.kindPrefix.replace(/[%_]/g, "") + ".%"); }
+    if (opts?.since) { conds.push("ts>=?"); binds.push(opts.since); }
+    if (opts?.query) {
+      const q = opts.query.slice(0, 200);
+      conds.push("(instr(lower(kind),lower(?))>0 OR instr(lower(coalesce(ip,'')),lower(?))>0 OR instr(lower(coalesce(detail,'')),lower(?))>0)");
+      binds.push(q, q, q);
+    }
+    binds.push(limit);
     const { results } = await this.db.prepare(
-      "SELECT ts,kind,project_id,ip,detail FROM audit_events ORDER BY seq DESC LIMIT ?"
-    ).bind(limit).all<{ ts: string; kind: AuditKind; project_id: string | null; ip: string | null; detail: string | null }>();
+      `SELECT ts,kind,project_id,ip,detail FROM audit_events
+       WHERE ${conds.join(" AND ")} ORDER BY seq DESC LIMIT ?`
+    ).bind(...binds).all<{ ts: string; kind: AuditKind; project_id: string | null; ip: string | null; detail: string | null }>();
     return (results ?? []).map((r) => ({
       ts: r.ts, kind: r.kind,
       projectId: r.project_id ?? undefined,
