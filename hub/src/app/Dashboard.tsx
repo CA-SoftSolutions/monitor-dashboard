@@ -85,7 +85,7 @@ export default function Dashboard({
         </div>
 
         <div className="section">
-          <h3>Security audit</h3>
+          <h3>Security audit <Link href="/security" className="muted" style={{ fontSize: 12, fontWeight: 400 }}>view all →</Link></h3>
           <div className="card">
             <div className="table-wrap">
             <table className="table">
@@ -93,8 +93,8 @@ export default function Dashboard({
                 <tr><th>Time</th><th>Event</th><th>Project</th><th>IP</th><th>Detail</th></tr>
               </thead>
               <tbody>
-                {audit.length === 0 && <tr><td colSpan={5} className="muted">No events</td></tr>}
-                {audit.map((a, i) => (
+                {audit.slice(0, 15).length === 0 && <tr><td colSpan={5} className="muted">No events</td></tr>}
+                {audit.slice(0, 15).map((a, i) => (
                   <tr key={i}>
                     <td className="mono">{new Date(a.ts).toLocaleTimeString()}</td>
                     <td><span className={`badge ${a.kind.includes("fail") || a.kind.includes("replay") ? "down" : "muted"}`}>{a.kind}</span></td>

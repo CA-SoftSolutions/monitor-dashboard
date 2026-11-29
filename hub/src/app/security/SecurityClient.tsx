@@ -18,6 +18,7 @@ export default function SecurityClient({ projects }: { projects: ProjectOpt[] })
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(0);
   const nameOf = useRef(new Map(projects.map((p) => [p.id, p.name])));
 
   useEffect(() => {
@@ -47,8 +48,15 @@ export default function SecurityClient({ projects }: { projects: ProjectOpt[] })
     return () => clearInterval(iv);
   }, [load]);
 
-  const kinds = [...new Set(events.map((e) => e.kind))].sort();
   const filtered = events;
+  const PAGE_SIZE = 15;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const cur = Math.min(page, pageCount - 1);
+  const pageEvents = filtered.slice(cur * PAGE_SIZE, cur * PAGE_SIZE + PAGE_SIZE);
+  const kinds = [...new Set(events.map((e) => e.kind))].sort();
+
+  // Reset to first page whenever filters change
+  useEffect(() => { setPage(0); }, [project, cat, kind, rangeH, debouncedQ]);
 
   return (
     <>
@@ -100,8 +108,8 @@ export default function SecurityClient({ projects }: { projects: ProjectOpt[] })
                 <tr><th>Time</th><th>Event</th><th>Project</th><th>IP</th><th>Detail</th></tr>
               </thead>
               <tbody>
-                {filtered.length === 0 && <tr><td colSpan={5} className="muted">No events</td></tr>}
-                {filtered.map((a, i) => (
+                {pageEvents.length === 0 && <tr><td colSpan={5} className="muted">No events</td></tr>}
+                {pageEvents.map((a, i) => (
                   <tr key={i}>
                     <td className="mono">{new Date(a.ts).toLocaleString()}</td>
                     <td><span className={`badge ${a.kind.includes("fail") || a.kind.includes("replay") || a.kind.includes("locked") ? "down" : a.kind.includes("ok") || a.kind.includes("login") ? "up" : "muted"}`}>{a.kind}</span></td>
@@ -113,6 +121,13 @@ export default function SecurityClient({ projects }: { projects: ProjectOpt[] })
               </tbody>
             </table>
           </div>
+          {pageCount > 1 && (
+            <div className="log-filters" style={{ marginTop: 10, marginBottom: 0, justifyContent: "flex-end" }}>
+              <span className="meta">Page {cur + 1} of {pageCount}</span>
+              <button className="btn ghost small" disabled={cur === 0} onClick={() => setPage(cur - 1)}>← Prev</button>
+              <button className="btn ghost small" disabled={cur >= pageCount - 1} onClick={() => setPage(cur + 1)}>Next →</button>
+            </div>
+          )}
         </div>
       </main>
     </>
