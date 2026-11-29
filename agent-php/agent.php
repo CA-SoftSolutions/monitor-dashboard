@@ -30,8 +30,8 @@ const SM_MAX_SPOOL_AGE  = 86400; // drop spooled payloads older than 24h
 
 function sm_config(): array {
     $paths = [
-        '/home/' . (get_current_user() ?: 'root') . '/site-monitor/config.php',
         __DIR__ . '/config.php',
+        '/home/' . (get_current_user() ?: 'root') . '/site-monitor/config.php',
         dirname(__DIR__) . '/site-monitor/config.php',
     ];
     foreach ($paths as $p) {
@@ -230,8 +230,20 @@ function sm_tail(string $path, string $source, string $stateDir, int $maxEvents 
 
 /** Parse access-log lines -> per-endpoint counters (combined/common format). */
 function sm_parse_access(array $cfg, string $stateDir): array {
-    $path = $cfg['access_log'] ?? null;
-    if (!$path || !is_string($path) || !is_file($path) || !is_readable($path)) return [];
+    $paths = $cfg['access_log'] ?? null;
+    if (is_string($paths)) $paths = [$paths];
+    if (!is_array($paths)) return [];
+    $all = [];
+    foreach (array_slice($paths, 0, 5) as $path) {
+        if (is_string($path) && $path !== '') {
+            foreach (sm_parse_access_file($path, $stateDir) as $pt) $all[] = $pt;
+        }
+    }
+    return $all;
+}
+
+function sm_parse_access_file(string $path, string $stateDir): array {
+    if (!is_file($path) || !is_readable($path)) return [];
 
     // reuse tail mechanism via a dedicated offset file
     $size = filesize($path);

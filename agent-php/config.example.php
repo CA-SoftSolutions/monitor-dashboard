@@ -23,8 +23,10 @@ return [
         // ['path' => '/home/USER/logs/example.com-ssl_log', 'source' => 'nginx'],
     ],
 
-    // Access log for API-hit metrics (optional, combined/common format)
+    // Access log(s) for API-hit metrics (optional, combined/common format).
+    // String or array — agent tails each and merges per-endpoint counters.
     // 'access_log' => '/home/USER/access-logs/example.com',
+    // 'access_log' => ['/home/USER/access-logs/example.com-ssl_log', '/home/USER/access-logs/example.com'],
 
     // Where offsets/spool live — keep outside web root
     'state_dir' => '/home/USER/site-monitor/state',
