@@ -35,6 +35,10 @@ jobs:
         working-directory: .
         run: npm ci
 
+      - name: Build shared package
+        working-directory: .
+        run: npm run build --workspace=shared
+
       - name: Typecheck
         run: npx tsc --noEmit
 
