@@ -84,5 +84,6 @@ function sanitizeConfig(c: ProjectConfig): ProjectConfig {
   if (Array.isArray(c?.logPaths)) out.logPaths = c.logPaths.map((x) => String(x).slice(0, 300)).slice(0, 10);
   if (typeof c?.accessLogPath === "string") out.accessLogPath = c.accessLogPath.slice(0, 300);
   if (typeof c?.docsUrl === "string" && /^\/(?!\/)[^\s]*$/.test(c.docsUrl)) out.docsUrl = c.docsUrl.slice(0, 200);
+  if (typeof c?.beaconTokenHash === "string" && /^[0-9a-f]{64}$/i.test(c.beaconTokenHash)) out.beaconTokenHash = c.beaconTokenHash.toLowerCase();
   return out;
 }

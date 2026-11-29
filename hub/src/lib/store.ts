@@ -41,6 +41,7 @@ export interface ProjectConfig {
   accessLogPath?: string;
   intervalSec?: number;
   docsUrl?: string; // same-origin path (e.g. "/apidocs/") rendered as an "API Docs" button
+  beaconTokenHash?: string; // sha256 hex of the public browser-beacon token (write-only ingest)
 }
 
 export interface Project {
