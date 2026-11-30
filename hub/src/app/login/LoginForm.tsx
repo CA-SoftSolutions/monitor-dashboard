@@ -27,9 +27,9 @@ export default function LoginForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username }),
       });
-      const opt = await optRes.json();
-      if (!optRes.ok) {
-        setPasskeyErr(opt.error === "no passkeys registered" ? "No passkey registered yet — use password + email code." : opt.error || "Passkey login unavailable");
+      const opt = await optRes.json().catch(() => null);
+      if (!optRes.ok || !opt) {
+        setPasskeyErr(!opt && optRes.status >= 500 ? "Server temporarily unavailable — try again shortly." : (opt?.error === "no passkeys registered" ? "No passkey registered yet — use password + email code." : opt?.error || "Passkey login unavailable"));
         return;
       }
       const authResp = await startAuthentication({ optionsJSON: opt.options });
@@ -38,12 +38,12 @@ export default function LoginForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, flowId: opt.flowId, response: authResp }),
       });
-      const ver = await verRes.json();
-      if (verRes.ok) {
+      const ver = await verRes.json().catch(() => null);
+      if (verRes.ok && ver) {
         router.replace("/");
         router.refresh();
       } else {
-        setPasskeyErr(ver.error || "Passkey verification failed");
+        setPasskeyErr(ver?.error || (verRes.status >= 500 ? "Server temporarily unavailable — try again shortly." : "Passkey verification failed"));
       }
     } catch (e) {
       if (e instanceof Error && e.name === "NotAllowedError") setPasskeyErr("Cancelled or timed out.");
