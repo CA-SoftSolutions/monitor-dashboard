@@ -72,8 +72,8 @@ export function toPublic(p: Project): ProjectPublic {
   return rest;
 }
 
-// ---------- Retention: nothing older than 15 days is kept or shown ----------
-export const RETENTION_MS = 15 * 24 * 3600 * 1000;
+// ---------- Retention: nothing older than 24 hours is kept or shown ----------
+export const RETENTION_MS = 24 * 3600 * 1000;
 export function retentionCutoffIso(): string {
   return new Date(Date.now() - RETENTION_MS).toISOString();
 }
@@ -452,23 +452,54 @@ function rowToProject(r: ProjectRow): Project {
 
 const AUDIT_KEEP = 5000;
 
+// Pruning scans a project's rows, so it must NOT run on every ingest write —
+// that was the D1 rows-read blowout. Throttle to once per project per interval
+// per isolate; the time-based indexes keep each prune cheap regardless.
+const PRUNE_EVERY_MS = 10 * 60 * 1000;
+const lastPruneAt = new Map<string, number>();
+
 class D1Store implements StoreIface {
   constructor(private db: D1Database) {}
 
-  private async prune(table: string, projectCol: string, projectId: string, keep: number) {
-    // keep only the newest `keep` rows per project
-    await this.db.prepare(
+  private pruneDue(projectId: string): boolean {
+    const now = Date.now();
+    const last = lastPruneAt.get(projectId) ?? 0;
+    if (now - last < PRUNE_EVERY_MS) return false;
+    lastPruneAt.set(projectId, now);
+    if (lastPruneAt.size > 500) {
+      for (const [k, v] of lastPruneAt) if (now - v > PRUNE_EVERY_MS * 4) lastPruneAt.delete(k);
+    }
+    return true;
+  }
+
+  // keep only the newest `keep` rows per project
+  private pruneStmt(table: string, projectCol: string, keep: number, projectId: string) {
+    return this.db.prepare(
       `DELETE FROM ${table} WHERE ${projectCol}=? AND seq NOT IN (
          SELECT seq FROM ${table} WHERE ${projectCol}=? ORDER BY seq DESC LIMIT ?
        )`
-    ).bind(projectId, projectId, keep).run();
+    ).bind(projectId, projectId, keep);
   }
 
-  // 15-day retention — delete rows older than the cutoff for one project
-  private async pruneOlder(table: string, projectCol: string, tsCol: string, projectId: string) {
-    await this.db.prepare(
+  // delete rows older than the retention cutoff for one project
+  private pruneOlderStmt(table: string, projectCol: string, tsCol: string, projectId: string) {
+    return this.db.prepare(
       `DELETE FROM ${table} WHERE ${projectCol}=? AND ${tsCol} < ?`
-    ).bind(projectId, retentionCutoffIso()).run();
+    ).bind(projectId, retentionCutoffIso());
+  }
+
+  // Throttled maintenance for one project+table: row-count cap, age retention.
+  // The rate_buckets sweep rides along (indexed, tiny). At most once per
+  // PRUNE_EVERY_MS per key.
+  private async maybePrune(key: string, jobs: { table: string; tsCol: string; keep: number; projectId: string }[]) {
+    if (!this.pruneDue(key)) return;
+    const stmts: D1PreparedStatement[] = jobs.flatMap((j) => [
+      this.pruneStmt(j.table, "project_id", j.keep, j.projectId),
+      this.pruneOlderStmt(j.table, "project_id", j.tsCol, j.projectId),
+    ]);
+    stmts.push(this.db.prepare("DELETE FROM rate_buckets WHERE minute < ?")
+      .bind(Math.floor((Date.now() - RETENTION_MS) / 60000)));
+    await this.db.batch(stmts).catch(() => { /* prune failure must not break ingest */ });
   }
 
   async addProject(p: Project): Promise<void> {
@@ -561,8 +592,10 @@ class D1Store implements StoreIface {
     }
     if (stmts.length) {
       await this.db.batch(stmts);
-      await this.prune("uptime_samples", "project_id", projectId, LIMITS.MAX_UPTIME_SAMPLES_BUF);
-      await this.pruneOlder("uptime_samples", "project_id", "ts", projectId);
+      await this.maybePrune(`${projectId}:uptime`, [{
+        table: "uptime_samples", tsCol: "ts",
+        keep: LIMITS.MAX_UPTIME_SAMPLES_BUF, projectId,
+      }]);
     }
   }
 
@@ -592,8 +625,10 @@ class D1Store implements StoreIface {
     }
     if (stmts.length) {
       await this.db.batch(stmts);
-      await this.prune("metric_points", "project_id", projectId, LIMITS.MAX_METRIC_BUCKETS);
-      await this.pruneOlder("metric_points", "project_id", "bucket_ts", projectId);
+      await this.maybePrune(`${projectId}:metrics`, [{
+        table: "metric_points", tsCol: "bucket_ts",
+        keep: LIMITS.MAX_METRIC_BUCKETS, projectId,
+      }]);
     }
   }
 
@@ -614,8 +649,10 @@ class D1Store implements StoreIface {
     }
     if (stmts.length) {
       await this.db.batch(stmts);
-      await this.prune("log_events", "project_id", projectId, LIMITS.MAX_EVENTS_LOG);
-      await this.pruneOlder("log_events", "project_id", "ts", projectId);
+      await this.maybePrune(`${projectId}:logs`, [{
+        table: "log_events", tsCol: "ts",
+        keep: LIMITS.MAX_EVENTS_LOG, projectId,
+      }]);
     }
   }
 

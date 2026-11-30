@@ -14,17 +14,24 @@ export async function GET(req: Request) {
 
   const stream = new ReadableStream({
     start(controller) {
+      // Audit changes rarely but costs a D1 scan — refresh it every 15th tick
+      // (~30s) instead of every 2s tick. Status payloads stay fresh.
+      let auditCache: unknown[] = [];
+      let tick = 0;
       const send = async () => {
         try {
+          tick++;
           const list = await store.listProjects();
           const projects = await Promise.all(list.map(async (p) => ({
             ...p,
             status: await store.statusOf(p),
             authFailures: await store.authFailureCount(p.id),
           })));
-          const audit = await store.getAudit(50);
+          if (tick === 1 || tick % 15 === 0) {
+            auditCache = await store.getAudit(50);
+          }
           controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify({ ts: Date.now(), projects, audit })}\n\n`)
+            encoder.encode(`data: ${JSON.stringify({ ts: Date.now(), projects, audit: auditCache })}\n\n`)
           );
         } catch {
           // stream closed

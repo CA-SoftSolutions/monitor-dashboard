@@ -61,6 +61,8 @@ interface UptimeSample {
 }
 ```
 
+All telemetry tables additionally enforce a **24-hour age cutoff** (`RETENTION_MS` in `hub/src/lib/store.ts`) on top of the per-project row caps — nothing older than 24h is stored or shown. Pruning is throttled per project+table (once per 10 min) and backed by `(project_id, ts)` indexes so it never scans whole tables.
+
 Retention: ring buffer of last **10 000 samples per URL** (~7 days at 60 s cadence).
 
 ### Metrics (request flow / API hits)

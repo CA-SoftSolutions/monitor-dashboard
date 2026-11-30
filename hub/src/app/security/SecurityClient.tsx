@@ -99,7 +99,7 @@ export default function SecurityClient({ projects }: { projects: ProjectOpt[] })
           </div>
           <div className="meta" style={{ marginBottom: 8 }}>
             {filtered.length} event{filtered.length === 1 ? "" : "s"}
-            {rangeH !== "all" ? ` · last ${rangeH}h` : " · max 15 days retained"}
+            {rangeH !== "all" ? ` · last ${rangeH}h` : " · max 24h retained"}
             {debouncedQ ? ` · matching “${debouncedQ}”` : ""}
           </div>
           <div className="table-wrap">

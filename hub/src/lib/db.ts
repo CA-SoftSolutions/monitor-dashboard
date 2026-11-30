@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS uptime_samples (
   ts TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_uptime_proj ON uptime_samples(project_id, seq);
+CREATE INDEX IF NOT EXISTS idx_uptime_url ON uptime_samples(project_id, url, seq);
+CREATE INDEX IF NOT EXISTS idx_uptime_ts ON uptime_samples(project_id, ts);
 
 CREATE TABLE IF NOT EXISTS metric_points (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,6 +85,7 @@ CREATE TABLE IF NOT EXISTS metric_points (
   latency TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_metrics_proj ON metric_points(project_id, seq);
+CREATE INDEX IF NOT EXISTS idx_metrics_ts ON metric_points(project_id, bucket_ts);
 
 CREATE TABLE IF NOT EXISTS log_events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -93,6 +96,7 @@ CREATE TABLE IF NOT EXISTS log_events (
   ts TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_logs_proj ON log_events(project_id, seq);
+CREATE INDEX IF NOT EXISTS idx_logs_ts ON log_events(project_id, ts);
 
 CREATE TABLE IF NOT EXISTS audit_events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,6 +107,7 @@ CREATE TABLE IF NOT EXISTS audit_events (
   detail TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_seq ON audit_events(seq);
+CREATE INDEX IF NOT EXISTS idx_audit_proj ON audit_events(project_id, seq);
 
 CREATE TABLE IF NOT EXISTS nonces (
   project_id TEXT NOT NULL,
@@ -118,6 +123,7 @@ CREATE TABLE IF NOT EXISTS rate_buckets (
   count INTEGER NOT NULL,
   PRIMARY KEY (project_id, minute)
 );
+CREATE INDEX IF NOT EXISTS idx_rate_min ON rate_buckets(minute);
 
 CREATE TABLE IF NOT EXISTS auth_failures (
   project_id TEXT PRIMARY KEY,
