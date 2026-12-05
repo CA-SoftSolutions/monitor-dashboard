@@ -7,28 +7,20 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      CLOUDDEPLOY_URL: "https://deploy.oorumuravum.com"
+      CLOUDDEPLOY_TOKEN: ${{ secrets.CLOUDDEPLOY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with: { node-version: '22', cache: 'npm' }
 
-      - run: npm ci
-
-      - run: npm run build
-
-      - name: Package artifact
-        run: tar -czf artifact.tar.gz -C dist .
-
-      - name: Deploy to CloudDeploy
-        env:
-          CLOUDDEPLOY_URL: "https://deploy.oorumuravum.com"
-          CLOUDDEPLOY_TOKEN: ${{ secrets.CLOUDDEPLOY_TOKEN }}
+      - name: Init deployment
         run: |
           set -euo pipefail
-          IDEM="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           PAYLOAD=$(jq -n \
-            --arg k "$IDEM" --arg b "$GITHUB_REF_NAME" --arg s "$GITHUB_SHA" \
+            --arg k "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --arg b "$GITHUB_REF_NAME" --arg s "$GITHUB_SHA" \
             --arg m "$(git log -1 --pretty=%s)" --arg a "$GITHUB_ACTOR" \
             '{idempotencyKey:$k, branch:$b, commitSha:$s, commitMessage:$m, author:$a}')
           RESP=$(curl -fsS -X POST "$CLOUDDEPLOY_URL/api/v1/worker/deployments/init" \
@@ -36,6 +28,49 @@ jobs:
             -H "Content-Type: application/json" -d "$PAYLOAD")
           DEP_ID=$(echo "$RESP" | jq -r .deployment.id)
           echo "DEP_ID=$DEP_ID" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: |
+          set -o pipefail
+          npm ci 2>&1 | tee -a build.log
+
+      - name: Report install
+        run: |
+          curl -fsS -X POST "$CLOUDDEPLOY_URL/api/v1/worker/deployments/$DEP_ID/events" \
+            -H "Authorization: Bearer $CLOUDDEPLOY_TOKEN" -H "Content-Type: application/json" \
+            -d '{"step":"install","level":"info","message":"Dependencies installed"}' || true
+
+      - name: Build
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee -a build.log
+
+      - name: Report build
+        run: |
+          curl -fsS -X POST "$CLOUDDEPLOY_URL/api/v1/worker/deployments/$DEP_ID/events" \
+            -H "Authorization: Bearer $CLOUDDEPLOY_TOKEN" -H "Content-Type: application/json" \
+            -d '{"step":"build","level":"info","message":"Build completed"}' || true
+
+      - name: Package artifact
+        run: tar -czf artifact.tar.gz -C dist .
+
+      - name: Upload build logs
+        if: always()
+        run: |
+          if [ ! -f build.log ] || [ -z "${DEP_ID:-}" ]; then exit 0; fi
+          rm -f chunk_*
+          split -l 400 build.log chunk_
+          for f in chunk_*; do
+            [ -f "$f" ] || continue
+            jq -Rs 'split("\n") | map(select(length > 0) | .[0:2000])' "$f" > payload.json
+            curl -fsS -X POST "$CLOUDDEPLOY_URL/api/v1/worker/deployments/$DEP_ID/logs" \
+              -H "Authorization: Bearer $CLOUDDEPLOY_TOKEN" -H "Content-Type: application/json" \
+              --data-binary @payload.json || true
+          done
+
+      - name: Deploy to CloudDeploy
+        run: |
+          set -euo pipefail
           curl -fsS -X POST "$CLOUDDEPLOY_URL/api/v1/worker/deployments/$DEP_ID/artifact" \
             -H "Authorization: Bearer $CLOUDDEPLOY_TOKEN" \
             -H "Content-Type: application/octet-stream" \
@@ -46,9 +81,6 @@ jobs:
 
       - name: Report failure to CloudDeploy
         if: failure()
-        env:
-          CLOUDDEPLOY_URL: "https://deploy.oorumuravum.com"
-          CLOUDDEPLOY_TOKEN: ${{ secrets.CLOUDDEPLOY_TOKEN }}
         run: |
           if [ -z "${DEP_ID:-}" ]; then exit 0; fi
           curl -fsS -X POST "$CLOUDDEPLOY_URL/api/v1/worker/deployments/$DEP_ID/fail" \
