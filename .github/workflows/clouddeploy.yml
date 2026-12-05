@@ -1,0 +1,57 @@
+name: Deploy to CloudDeploy
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: 'npm' }
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - name: Package artifact
+        run: tar -czf artifact.tar.gz -C dist .
+
+      - name: Deploy to CloudDeploy
+        env:
+          CLOUDDEPLOY_URL: "https://deploy.oorumuravum.com"
+          CLOUDDEPLOY_TOKEN: ${{ secrets.CLOUDDEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          IDEM="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          PAYLOAD=$(jq -n \
+            --arg k "$IDEM" --arg b "$GITHUB_REF_NAME" --arg s "$GITHUB_SHA" \
+            --arg m "$(git log -1 --pretty=%s)" --arg a "$GITHUB_ACTOR" \
+            '{idempotencyKey:$k, branch:$b, commitSha:$s, commitMessage:$m, author:$a}')
+          RESP=$(curl -fsS -X POST "$CLOUDDEPLOY_URL/api/v1/worker/deployments/init" \
+            -H "Authorization: Bearer $CLOUDDEPLOY_TOKEN" \
+            -H "Content-Type: application/json" -d "$PAYLOAD")
+          DEP_ID=$(echo "$RESP" | jq -r .deployment.id)
+          echo "DEP_ID=$DEP_ID" >> "$GITHUB_ENV"
+          curl -fsS -X POST "$CLOUDDEPLOY_URL/api/v1/worker/deployments/$DEP_ID/artifact" \
+            -H "Authorization: Bearer $CLOUDDEPLOY_TOKEN" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @artifact.tar.gz
+          curl -fsS -X POST "$CLOUDDEPLOY_URL/api/v1/worker/deployments/$DEP_ID/complete" \
+            -H "Authorization: Bearer $CLOUDDEPLOY_TOKEN" \
+            -H "Content-Type: application/json" -d '{}'
+
+      - name: Report failure to CloudDeploy
+        if: failure()
+        env:
+          CLOUDDEPLOY_URL: "https://deploy.oorumuravum.com"
+          CLOUDDEPLOY_TOKEN: ${{ secrets.CLOUDDEPLOY_TOKEN }}
+        run: |
+          if [ -z "${DEP_ID:-}" ]; then exit 0; fi
+          curl -fsS -X POST "$CLOUDDEPLOY_URL/api/v1/worker/deployments/$DEP_ID/fail" \
+            -H "Authorization: Bearer $CLOUDDEPLOY_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"message\":\"GitHub Actions run failed: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\",\"stage\":\"ci\"}" || true
